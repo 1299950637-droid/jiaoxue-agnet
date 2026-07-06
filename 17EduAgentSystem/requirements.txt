@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+python-dotenv
+PyYAML
+langchain
+langchain-community
+langgraph
+dashscope
+loguru

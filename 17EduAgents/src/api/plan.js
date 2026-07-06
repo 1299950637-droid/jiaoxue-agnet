@@ -1,0 +1,42 @@
+import axios from 'axios';
+
+const API_BASE_URL = 'http://localhost:8001/api';
+
+// 创建axios实例
+const api = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  timeout: 10000,
+});
+
+// 学习计划API
+export const learningPlanApi = {
+  /** 创建学习计划 */
+  createPlan(data) {
+    return api.post('/plan/create', data);
+  },
+  
+  /** 获取计划状态 */
+  getPlanStatus(threadId) {
+    return api.get(`/plan/status/${threadId}`);
+  },
+  
+  /** 执行当日任务 */
+  executeDailyTasks(data) {
+    return api.post('/plan/execute', data);
+  },
+  
+  /** 获取完整计划详情 */
+  getFullPlan(threadId) {
+    return api.get(`/plan/full/${threadId}`);
+  },
+  
+  /** 获取学习表现历史 */
+  getPerformanceHistory(threadId) {
+    return api.get(`/plan/performance/${threadId}`);
+  },
+};
+
+export default learningPlanApi;
