@@ -2,7 +2,7 @@
 知识点讲解智能体状态定义
 """
 from typing import List, Dict, Optional, Any
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
 
 class ExplainMessage(BaseModel):
@@ -26,10 +26,10 @@ class KnowledgePoint(BaseModel):
 class ExplainState(BaseModel):
     """讲解智能体状态"""
     session_id: str
-    messages: List[ExplainMessage] = []
+    messages: List[ExplainMessage] = Field(default_factory=list)
     current_knowledge_point: Optional[KnowledgePoint] = None
     difficulty_level: str = "intermediate"  # beginner, intermediate, advanced
-    explanation_history: List[Dict[str, Any]] = []
+    explanation_history: List[Dict[str, Any]] = Field(default_factory=list)
     status: str = "idle"  # idle, explaining, practicing, finished
     
     def add_message(self, role: str, content: str, explanation_type: Optional[str] = None):

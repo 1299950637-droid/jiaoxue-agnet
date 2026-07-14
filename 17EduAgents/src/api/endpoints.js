@@ -3,12 +3,13 @@
 // 远程API端点配置文件
 
 // 根据不同环境配置API基础地址
-const env = process.env.NODE_ENV || 'development'
+const env = import.meta.env.MODE || 'development'
 
 const config = {
   development: {
     baseURL: 'http://127.0.0.1:9999',  // 远程 web Service Root
-    timeout: 10000,
+    // 大模型生成通常需要 10～60 秒，统一客户端超时不能只给 10 秒。
+    timeout: 120000,
 
     outlineAgentBaseURL: 'http://127.0.0.1:8000',
     outlineAgentTimeout: 120000,
@@ -28,6 +29,8 @@ const endpoints = {
     grading: '/grading',               // 作业批改与评分
     prep: '/prep',                     // 个性化预习内容
     paperGenerator: '/paper-generator', // 智能出卷
+    classroom: '/classroom',             // 课堂互动
+    mistakeAnalysis: '/mistake-analysis', // 错题分析
   },
 
   // 工具与MCP模块

@@ -1,26 +1,38 @@
+"""创建学习规划所需的两个大模型适配器。
+
+本文件只负责“怎样调用模型并得到合格的结构化结果”：
+
+* planner_agent：根据学科、天数和薄弱点生成 PlanOutput；
+* reflector_agent：根据历史表现生成 ReflectorOutput。
+
+真实模式使用 ChatTongyi 普通消息调用，再经 ``json.loads`` 和 Pydantic 校验。
+没有使用 ToolStrategy，是因为当前通义接口仅接受 tool_choice=auto/none。
+fake 模式则使用确定性的 Python 规则，方便本地测试且不会产生模型费用。
 """
-学习规划智能体组件
-    - 规划器智能体
-    - 反思器智能体
-"""
-from langchain.agents import create_agent
-from langchain.agents.structured_output import ToolStrategy
-from langchain.messages import HumanMessage
+import json
+import re
+
+from langchain.messages import HumanMessage, SystemMessage
 from ...core.llm import get_chat_model, get_chat_model_name
 
-# 加载环境变量
+# 读取当前模型名称，仅用于日志记录；真正的模型实例由 LLMGateway 创建。
 model_name = get_chat_model_name()
 
-# 尝试初始化真实 LLM，如果失败则使用模拟模式
+# Build the client without making a paid network request during application
+# import. Real connectivity is checked on the first actual Agent invocation.
 try:
-    llm = get_chat_model()
-    # 测试连接
-    llm.invoke("Hello")
-    USE_SIMULATION = False
-    print(f"[Planner Agents] 使用真实 LLM: {model_name}")
+    # 多日计划的嵌套 JSON 明显超过全局默认的 512 tokens。
+    # 单独为规划模块申请足够的输出预算，避免 7/14 天计划被截断。
+    llm = get_chat_model(max_tokens=4096)
+    USE_SIMULATION = bool(getattr(llm, "is_simulated", False))
+    from ...core.logging import get_logger
+    get_logger(__name__).bind(
+        model=model_name, is_simulated=USE_SIMULATION
+    ).info("planner_llm_ready")
 except Exception as e:
     USE_SIMULATION = True
-    print(f"[Planner Agents] LLM 连接失败，使用模拟模式: {e}")
+    from ...core.logging import get_logger
+    get_logger(__name__).bind(error=str(e)).warning("planner_simulation_enabled")
 
 from .prompts import (
     PLANNER_SYSTEM_PROMPT,
@@ -34,8 +46,24 @@ from .schemas import (
     Phase
 )
 
+
+def _extract_json(text: str) -> dict:
+    """从模型回复文本中提取第一个完整 JSON 对象。
+
+    模型偶尔会包裹 ```json 代码围栏或添加少量说明，因此先清理围栏，再截取
+    第一个 ``{`` 到最后一个 ``}``。这里只负责语法解析，业务字段由 Pydantic 校验。
+    """
+    cleaned = text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("模型没有返回 JSON 对象")
+    return json.loads(cleaned[start:end + 1], strict=False)
+
 # 模拟规划器响应（已修复：支持 subject、total_days、weak_points）
-def create_simulation_plan(total_days, subject, weak_points=None):
+def create_simulation_plan(total_days, subject, weak_points=None): #不调模型
     """生成模拟学习计划 —— 完全根据前端输入动态生成"""
     if weak_points is None:
         weak_points = []
@@ -77,6 +105,13 @@ def create_planner_agent():
         # 模拟智能体（已修复：支持解析前端传入的 天数、科目、薄弱点）
         class SimulationPlannerAgent:
             def invoke(self, input_data):
+                if "total_days" in input_data:
+                    result = create_simulation_plan(
+                        int(input_data["total_days"]),
+                        str(input_data.get("subject") or "未知学科"),
+                        input_data.get("weak_points") or [],
+                    )
+                    return {"structured_response": result}
                 messages = input_data.get("messages", [])
                 content = messages[0].content if messages else ""
                 
@@ -101,18 +136,36 @@ def create_planner_agent():
         
         return SimulationPlannerAgent()
     
-    _agent = create_agent(
-        model=llm,
-        system_prompt=PLANNER_SYSTEM_PROMPT,
-        response_format=ToolStrategy(PlanOutput),
-        tools=[],
-        middleware=[],
-        state_schema=None,
-        checkpointer=None,
-        context_schema=None,
-        store=None,
-    )
-    return _agent
+    class TongyiPlannerAgent:
+        """使用普通 ChatTongyi 调用，并由 Pydantic 校验结构化结果。"""
+
+        def invoke(self, input_data):
+            # graph.planner 以字典传入业务参数；在此统一补默认值并构造用户提示词。
+            total_days = int(input_data["total_days"])
+            subject = str(input_data.get("subject") or "未知学科")
+            weak_points = input_data.get("weak_points") or []
+            knowledge_graph = input_data.get("knowledge_graph") or {}
+            user_prompt = f"""请根据以下信息生成学习计划：
+- 学科：{subject}
+- 总学习天数：{total_days}
+- 薄弱知识点：{json.dumps(weak_points, ensure_ascii=False)}
+- 知识图谱：{json.dumps(knowledge_graph, ensure_ascii=False)}
+
+只输出合法 JSON，不要输出 Markdown 代码围栏或额外说明。JSON 必须包含：
+- phases：数组，每项包含 name、days
+- daily_tasks：数组，必须恰好包含 {total_days} 天；每项包含 day、goal、tasks
+- tasks 中每项包含 desc、minutes、nodes、type，type 只能是 new、review 或 exam
+"""
+            # 这里才真正发起通义千问网络请求。
+            response = llm.invoke([
+                SystemMessage(content=PLANNER_SYSTEM_PROMPT),
+                HumanMessage(content=user_prompt),
+            ])
+            # 两步校验：先确认是合法 JSON，再确认字段满足 PlanOutput。
+            result = PlanOutput.model_validate(_extract_json(str(response.content)))
+            return {"structured_response": result}
+
+    return TongyiPlannerAgent()
 
 # 规划器智能体实例
 planner_agent = create_planner_agent()
@@ -123,7 +176,13 @@ planner_agent = create_planner_agent()
 def create_simulation_reflection(history, current_day):
     """生成模拟反思结果"""
     if len(history) < 2:
-        return ReflectorOutput(deviation_type="none", action="none", params={})
+        return ReflectorOutput(
+            deviation_type="none",
+            action="none",
+            params={},
+            summary="目前只有一天学习数据，继续积累后再判断趋势。",
+            evidence=[f"已记录 {len(history)} 天学习表现"],
+        )
     
     avg_accuracy = sum(h.get("accuracy", 0.9) for h in history) / len(history)
     
@@ -131,16 +190,26 @@ def create_simulation_reflection(history, current_day):
         return ReflectorOutput(
             deviation_type="poor_accuracy",
             action="insert_review",
-            params={"days": "3"}
+            params={"days": "3"},
+            summary="近期正确率偏低，需要先巩固薄弱知识点再继续推进。",
+            evidence=[f"最近 {len(history)} 天平均正确率为 {avg_accuracy:.0%}"],
         )
     elif avg_accuracy > 0.95:
         return ReflectorOutput(
             deviation_type="underload",
             action="increase_tasks",
-            params={"ratio": "1.2"}
+            params={"ratio": "1.2"},
+            summary="近期任务完成质量很高，可以适度增加综合挑战。",
+            evidence=[f"最近 {len(history)} 天平均正确率为 {avg_accuracy:.0%}"],
         )
     
-    return ReflectorOutput(deviation_type="none", action="none", params={})
+    return ReflectorOutput(
+        deviation_type="none",
+        action="none",
+        params={},
+        summary="当前学习节奏和掌握情况稳定，建议继续执行原计划。",
+        evidence=[f"最近 {len(history)} 天平均正确率为 {avg_accuracy:.0%}"],
+    )
 
 def create_reflector_agent():
     """
@@ -151,6 +220,15 @@ def create_reflector_agent():
         # 模拟智能体
         class SimulationReflectorAgent:
             def invoke(self, input_data):
+                # 新调用约定会直接传入结构化历史，优先使用，避免从文本反向解析。
+                if "history" in input_data:
+                    result = create_simulation_reflection(
+                        input_data.get("history") or [],
+                        int(input_data.get("current_day") or 0),
+                    )
+                    return {"structured_response": result}
+
+                # 保留文本解析仅用于兼容旧调用方。
                 messages = input_data.get("messages", [])
                 content = messages[0].content if messages else ""
                 
@@ -168,19 +246,36 @@ def create_reflector_agent():
                 return {"structured_response": result}
         
         return SimulationReflectorAgent()
-    
-    _agent = create_agent(
-        model=llm,
-        system_prompt=REFLECTOR_SYSTEM_PROMPT,
-        response_format=ToolStrategy(ReflectorOutput),
-        tools=[],
-        middleware=[],
-        state_schema=None,
-        checkpointer=None,
-        context_schema=None,
-        store=None,
-    )
-    return _agent
+
+    class TongyiReflectorAgent:
+        """使用普通 ChatTongyi 调用生成反思结果。"""
+
+        def invoke(self, input_data):
+            # 历史记录来自 StudentModel.performance_history。
+            history = input_data.get("history") or []
+            current_day = int(input_data.get("current_day") or 0)
+            user_prompt = f"""请分析学习表现：
+- 当前学习日：{current_day}
+- 历史表现：{json.dumps(history, ensure_ascii=False)}
+
+只输出合法 JSON，不要输出 Markdown 代码围栏或额外说明。JSON 必须包含：
+- deviation_type：none、poor_accuracy、time_overrun 或 underload
+- action：none、insert_review、reduce_tasks 或 increase_tasks
+- params：字符串键值组成的对象
+- summary：用一两句话向学生解释本次学习表现和判断
+- evidence：字符串数组，列出平均正确率、用时等判断依据
+"""
+            # 反思器仍使用同一个真实通义模型，但提示词和输出 Schema 不同。
+            response = llm.invoke([
+                SystemMessage(content=REFLECTOR_SYSTEM_PROMPT),
+                HumanMessage(content=user_prompt),
+            ])
+            result = ReflectorOutput.model_validate(
+                _extract_json(str(response.content))
+            )
+            return {"structured_response": result}
+
+    return TongyiReflectorAgent()
 
 # 反思器智能体实例
 reflector_agent = create_reflector_agent()

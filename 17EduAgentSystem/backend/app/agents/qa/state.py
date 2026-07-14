@@ -2,7 +2,7 @@
 实时答疑智能体状态定义
 """
 from typing import List, Dict, Optional, Any
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
 
 class Message(BaseModel):
@@ -23,8 +23,8 @@ class KnowledgeEntry(BaseModel):
 class QAState(BaseModel):
     """问答智能体状态"""
     conversation_id: str
-    messages: List[Message] = []
-    knowledge_base: List[KnowledgeEntry] = []
+    messages: List[Message] = Field(default_factory=list)
+    knowledge_base: List[KnowledgeEntry] = Field(default_factory=list)
     current_question: Optional[str] = None
     is_human_transfer: bool = False
     status: str = "idle"  # idle, thinking, answering, human_transfer
@@ -47,8 +47,8 @@ class QAState(BaseModel):
         """添加知识库条目"""
         for entry in entries:
             self.knowledge_base.append(KnowledgeEntry(
-                id=entry.get("id", f"kb_{len(self.knowledge_base) + 1}"),
+                id=entry.get("id") or f"kb_{len(self.knowledge_base) + 1}",
                 content=entry.get("content", ""),
-                metadata=entry.get("metadata", {}),
+                metadata=entry.get("metadata") or {},
                 embedding=entry.get("embedding")
             ))

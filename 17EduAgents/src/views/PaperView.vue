@@ -306,7 +306,7 @@
 import { ref, computed } from 'vue'
 
 // 后端API基础地址
-const API_BASE = 'http://localhost:8003/api/exam'
+const API_BASE = '/api/exam'
 
 // 响应式数据
 const subject = ref('')
@@ -382,7 +382,7 @@ const apiRequest = async (url, method = 'GET', data = null) => {
     const response = await fetch(url, options)
     const result = await response.json()
     if (!result.success) {
-      throw new Error(result.data?.error || '请求失败')
+      throw new Error(result.error?.message || '请求失败')
     }
     return result.data
   } catch (error) {
@@ -433,7 +433,11 @@ const make = async () => {
       knowledge_points: selectedKnowledgePoints.value.length > 0 ? selectedKnowledgePoints.value : [],
       question_count: parseInt(questionCount.value),
       duration: parseInt(duration.value),
-      difficulty_distribution: totalDifficultyPercent.value === 100 ? difficultyDistribution.value : undefined
+      difficulty_distribution: totalDifficultyPercent.value === 100 ? {
+        easy: difficultyDistribution.value.easy / 100,
+        medium: difficultyDistribution.value.medium / 100,
+        hard: difficultyDistribution.value.hard / 100
+      } : undefined
     }
     
     // 调用后端API生成试卷
@@ -455,7 +459,7 @@ const make = async () => {
     // 获取试卷统计信息
     if (result) {
       try {
-        const stats = await apiRequest(`${API_BASE}/stats`, 'POST', { exam_data: result })
+        const stats = await apiRequest(`${API_BASE}/stats`, 'POST', result)
         paperStats.value = stats
       } catch (statsError) {
         console.error('获取统计信息失败:', statsError)
@@ -464,16 +468,9 @@ const make = async () => {
     
   } catch (error) {
     console.error('生成试卷失败:', error)
-    generatedPaper.value = {
-      title: `${subject.value}试卷`,
-      subject: subject.value,
-      questions: [{
-        type: '简答',
-        score: 10,
-        content: '生成试卷失败，请重试',
-        answer: '-'
-      }]
-    }
+    generatedPaper.value = null
+    paperStats.value = null
+    alert(`生成试卷失败：${error.message}`)
   } finally {
     isGenerating.value = false
   }

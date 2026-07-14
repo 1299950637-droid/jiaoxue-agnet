@@ -133,6 +133,30 @@ raw_apps_data = [
         "stage": "教学后",
         "redirect_url": "/modules/paper-generator"
     },
+    {
+        "id": 9,
+        "title": "课堂互动",
+        "description": "自动发起投票、小测验、分组讨论任务，增强课堂互动效果。",
+        "tag": "工作流",
+        "icon": "Users",
+        "iconBg": "bg-pink-500",
+        "tagColor": "bg-green-50 text-green-600",
+        "showAction": False,
+        "stage": "教学中",
+        "redirect_url": "/modules/classroom"
+    },
+    {
+        "id": 10,
+        "title": "错题本",
+        "description": "记录错题，根据错因推荐练习与学习资料，针对性提升。",
+        "tag": "CHATFLOW",
+        "icon": "BookOpen",
+        "iconBg": "bg-lime-500",
+        "tagColor": "bg-blue-50 text-blue-600",
+        "showAction": False,
+        "stage": "教学后",
+        "redirect_url": "/modules/mistake-book"
+    },
 ]
 
 
@@ -198,6 +222,14 @@ async def prep_page():
 @app.get("/paper-generator", summary="智能出卷模块入口")
 async def paper_generator_page():
     return {"status": "success", "module": "智能出卷", "message": "智能出卷模块已加载"}
+
+@app.get("/classroom", summary="课堂互动模块入口")
+async def classroom_page():
+    return {"status": "success", "module": "课堂互动", "message": "课堂互动模块已加载"}
+
+@app.get("/mistake-book", summary="错题本模块入口")
+async def mistake_book_page():
+    return {"status": "success", "module": "错题本", "message": "错题本模块已加载"}
 
 # --- 4. 启动入口 ---
 if __name__ == "__main__":

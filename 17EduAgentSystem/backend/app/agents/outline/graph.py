@@ -1,184 +1,214 @@
-"""
-教学大纲生成Agent（自动化流程）
-"""
+"""LangGraph orchestration for hierarchical course-outline generation."""
 
-from langgraph.graph import StateGraph, START, END
-from langchain.messages import HumanMessage
-from langchain_core.prompts import ChatPromptTemplate
+from langgraph.graph import END, START, StateGraph
 
-from .state import (
-    CourseOutline,
-    KnowledgePoint,
-    Section,
-    Chapter
-)
+from ...core.config import get_settings
+from .nodes import invoke_json_agent
 from .prompts import (
-    CHAPTER_GENERATION_PROMPT,
-    SECTION_GENERATION_PROMPT,
-    KNOWLEDGE_POINT_PROMPT
+    CHAPTER_SYSTEM_PROMPT,
+    KNOWLEDGE_SYSTEM_PROMPT,
+    SECTION_SYSTEM_PROMPT,
+    chapter_prompt,
+    knowledge_prompt,
+    section_prompt,
 )
-from .nodes import (
-    chapter_agent,
-    section_agent,
-    knowledgepoint_agent
-
-)
-
-def chapter(state: CourseOutline) -> dict:
-    """
-    生成章的基本信息（不含节和知识点）
-    """
-    print("生成章")
-    chapter_template = ChatPromptTemplate.from_template(CHAPTER_GENERATION_PROMPT)
-    prompts = chapter_template.invoke({
-        "course_name": state.course_name,
-        "course_description": state.course_description,
-        "difficulty_level": state.difficulty_level,
-        "target_audience": state.target_audience
-    })
-
-    _response = chapter_agent.invoke({
-        "messages": [HumanMessage(content=prompts.to_string())]
-    })
-
-    results = _response["structured_response"]  # 假设返回 {chapters: [...]}
-    new_chapters = []
-    for chap in results.chapters:
-        new_chapters.append(Chapter(
-            name=chap.name,
-            description=chap.description,
-            learning_objectives=chap.learning_objectives,
-            sections=[]  # 暂时为空，后续填充
-        ))
-    return {"chapters": new_chapters}
+from .state import Chapter, CourseOutline, KnowledgePoint, QualityReport, Section
 
 
-def section(state: CourseOutline) -> dict:
-    """
-    为每个章生成其下的节列表，并填充到对应章的 sections 字段
-    """
-    print("生成节")
-    if not state.chapters:
-        return {}
-
-    updated_chapters = []
-    section_template = ChatPromptTemplate.from_template(SECTION_GENERATION_PROMPT)
-
-    for chapter_obj in state.chapters:
-        # 为当前章生成节
-        prompts = section_template.invoke({
-            "course_name": state.course_name,
-            "chapter_name": chapter_obj.name,
-            "chapter_description": chapter_obj.description,
-            "chapter_objectives": chapter_obj.learning_objectives
-        })
-
-        _response = section_agent.invoke({
-            "messages": [HumanMessage(content=prompts.to_string())]
-        })
-        results = _response["structured_response"]  # 假设返回 {sections: [...]}
-
-        new_sections = []
-        for sec in results.sections:
-            new_sections.append(Section(
-                name=sec.name,
-                description=sec.description,
-                learning_objectives=sec.learning_objectives,
-                knowledge_points=[]  # 暂时为空
-            ))
-
-        # 更新当前章的 sections
-        chapter_obj.sections = new_sections
-        updated_chapters.append(chapter_obj)
-
-    return {"chapters": updated_chapters}
+SCENARIO_LABELS = {
+    "general": "常规教学",
+    "vocational": "职业教育",
+    "postgraduate": "考研备考",
+    "exam": "应试强化",
+    "corporate": "企业培训",
+}
+KNOWLEDGE_COUNTS = {"compact": 2, "standard": 4, "detailed": 6}
+SECTION_COUNTS = {"compact": 2, "standard": 3, "detailed": 4}
 
 
-def knowledgepoint(state: CourseOutline) -> dict:
-    """
-    为每个节生成其下的知识点列表，并填充到对应节的 knowledge_points 字段
-    """
-    print("生成知识点")
-    if not state.chapters:
-        return {}
-
-    updated_chapters = []
-    kp_template = ChatPromptTemplate.from_template(KNOWLEDGE_POINT_PROMPT)
-
-    for chapter_obj in state.chapters:
-        updated_sections = []
-        for section_obj in chapter_obj.sections:
-            # 为当前节生成知识点
-            prompts = kp_template.invoke({
-                "course_name": state.course_name,
-                "chapter_name": chapter_obj.name,
-                "section_name": section_obj.name,
-                "section_description": section_obj.description,
-                "section_objectives": section_obj.learning_objectives
-            })
-
-            _response = knowledgepoint_agent.invoke({
-                "messages": [HumanMessage(content=prompts.to_string())]
-            })
-            results = _response["structured_response"]  # 假设返回 {knowledgepoints: [...]}
-
-            new_kps = []
-            for kp in results.knowledgepoints:
-                new_kps.append(KnowledgePoint(
-                    name=kp.name,
-                    description=kp.description,
-                    learning_objectives=kp.learning_objectives
-                ))
-
-            # 更新当前节的知识点
-            section_obj.knowledge_points = new_kps
-            updated_sections.append(section_obj)
-
-        chapter_obj.sections = updated_sections
-        updated_chapters.append(chapter_obj)
-
-    return {"chapters": updated_chapters}
+def coordinator(state: CourseOutline) -> dict:
+    """Dispatcher: convert user preferences into an explicit execution plan."""
+    chapter_hours = round(state.total_hours / state.chapter_count, 1)
+    plan = {
+        "chapter_count": state.chapter_count,
+        "section_count": SECTION_COUNTS[state.knowledge_density],
+        "knowledge_count": KNOWLEDGE_COUNTS[state.knowledge_density],
+        "chapter_hours": chapter_hours,
+        "scenario_label": SCENARIO_LABELS[state.teaching_scenario],
+    }
+    return {
+        "current_stage": "coordinated",
+        "generation_plan": plan,
+        "execution_trace": [*state.execution_trace, "coordinator"],
+    }
 
 
-# ==================== 构建Agent ====================
+def _fake_chapters(state: CourseOutline) -> list[Chapter]:
+    hours = state.generation_plan["chapter_hours"]
+    return [
+        Chapter(
+            name=f"第{i}章 {state.course_name}{'基础' if i == 1 else '进阶与应用'}",
+            description=f"面向{state.target_audience}的{SCENARIO_LABELS[state.teaching_scenario]}内容，第{i}阶段。",
+            learning_objectives=[f"掌握第{i}阶段核心概念", f"能够完成第{i}阶段典型任务"],
+            estimated_hours=hours,
+        )
+        for i in range(1, state.chapter_count + 1)
+    ]
+
+
+def chapter_agent_node(state: CourseOutline) -> dict:
+    if state.provider == "fake":
+        chapters = _fake_chapters(state)
+    else:
+        payload = invoke_json_agent(
+            CHAPTER_SYSTEM_PROMPT,
+            chapter_prompt({**state.model_dump(), **state.generation_plan}),
+        )
+        chapters = [Chapter.model_validate(item) for item in payload.get("chapters", [])]
+    if len(chapters) != state.chapter_count:
+        raise ValueError(f"章节Agent返回{len(chapters)}章，要求{state.chapter_count}章")
+    return {
+        "chapters": chapters,
+        "current_stage": "chapters_generated",
+        "execution_trace": [*state.execution_trace, "chapter_agent"],
+    }
+
+
+def section_agent_node(state: CourseOutline) -> dict:
+    section_count = state.generation_plan["section_count"]
+    updated: list[Chapter] = []
+    for chapter_index, chapter in enumerate(state.chapters, 1):
+        if state.provider == "fake":
+            sections = [
+                Section(
+                    name=f"{chapter_index}.{i} 核心主题{i}",
+                    description=f"学习{chapter.name}中的第{i}个主题。",
+                    learning_objectives=["理解主题原理", "能够应用主题方法"],
+                    estimated_hours=round(chapter.estimated_hours / section_count, 1),
+                )
+                for i in range(1, section_count + 1)
+            ]
+        else:
+            payload = invoke_json_agent(
+                SECTION_SYSTEM_PROMPT,
+                section_prompt(
+                    {
+                        "course_name": state.course_name,
+                        "chapter_name": chapter.name,
+                        "chapter_description": chapter.description,
+                        "chapter_hours": chapter.estimated_hours,
+                        "section_count": section_count,
+                    }
+                ),
+            )
+            sections = [Section.model_validate(item) for item in payload.get("sections", [])]
+        chapter.sections = sections
+        updated.append(chapter)
+    return {
+        "chapters": updated,
+        "current_stage": "sections_generated",
+        "execution_trace": [*state.execution_trace, "section_agent"],
+    }
+
+
+def knowledge_agent_node(state: CourseOutline) -> dict:
+    knowledge_count = state.generation_plan["knowledge_count"]
+    updated: list[Chapter] = []
+    for chapter_index, chapter in enumerate(state.chapters, 1):
+        for section_index, section in enumerate(chapter.sections, 1):
+            if state.provider == "fake":
+                points = [
+                    KnowledgePoint(
+                        name=f"知识点 {chapter_index}.{section_index}.{i}",
+                        description=f"{section.name}的第{i}个可教学知识单元。",
+                        learning_objectives=["能够解释概念", "能够完成对应练习"],
+                        difficulty_level=("easy" if i == 1 else "medium" if i < knowledge_count else "hard"),
+                        estimated_time_minutes=max(15, round(section.estimated_hours * 60 / knowledge_count)),
+                        prerequisites=[] if i == 1 else [f"知识点 {chapter_index}.{section_index}.{i-1}"],
+                    )
+                    for i in range(1, knowledge_count + 1)
+                ]
+            else:
+                payload = invoke_json_agent(
+                    KNOWLEDGE_SYSTEM_PROMPT,
+                    knowledge_prompt(
+                        {
+                            "course_name": state.course_name,
+                            "chapter_name": chapter.name,
+                            "section_name": section.name,
+                            "target_audience": state.target_audience,
+                            "difficulty_level": state.difficulty_level,
+                            "knowledge_count": knowledge_count,
+                        }
+                    ),
+                )
+                points = [
+                    KnowledgePoint.model_validate(item)
+                    for item in payload.get("knowledge_points", [])
+                ]
+            section.knowledge_points = points
+        updated.append(chapter)
+    return {
+        "chapters": updated,
+        "current_stage": "knowledge_generated",
+        "execution_trace": [*state.execution_trace, "knowledge_agent"],
+    }
+
+
+def quality_agent_node(state: CourseOutline) -> dict:
+    """Deterministic quality gate after all generative sub-agents finish."""
+    plan = state.generation_plan
+    chapter_ok = len(state.chapters) == state.chapter_count
+    section_ok = all(len(chapter.sections) >= plan["section_count"] for chapter in state.chapters)
+    knowledge_ok = all(
+        len(section.knowledge_points) >= plan["knowledge_count"]
+        for chapter in state.chapters
+        for section in chapter.sections
+    )
+    objectives_ok = all(
+        chapter.learning_objectives and all(section.learning_objectives for section in chapter.sections)
+        for chapter in state.chapters
+    )
+    checks = {
+        "chapter_count": chapter_ok,
+        "section_coverage": section_ok,
+        "knowledge_coverage": knowledge_ok,
+        "learning_objectives": objectives_ok,
+    }
+    warnings = [name for name, passed in checks.items() if not passed]
+    score = round(sum(checks.values()) / len(checks) * 100)
+    return {
+        "quality_report": QualityReport(
+            passed=all(checks.values()), score=score, checks=checks, warnings=warnings
+        ),
+        "current_stage": "completed",
+        "execution_trace": [*state.execution_trace, "quality_agent"],
+    }
+
+
 def create_outline_agent():
-    _graph = StateGraph(CourseOutline)
-
-    _graph.add_node("chapter", chapter)
-    _graph.add_node("section", section)
-    _graph.add_node("knowledgepoint", knowledgepoint)
-
-    _graph.add_edge(START, "chapter")
-    _graph.add_edge("chapter", "section")
-    _graph.add_edge("section", "knowledgepoint")
-    _graph.add_edge("knowledgepoint", END)
-
-    _agent = _graph.compile()
-    return _agent
-
-
-# ==================== 测试代码 ====================
-if __name__ == "__main__":
-    agent = create_outline_agent()
-    response = agent.invoke({
-        "course_name": "线性代数实战",
-        "course_description": "系统讲解高等数学中的线性代数",
-        "difficulty_level": "中等难度",
-        "target_audience": "大学本科生",
-    })
-
-    # 打印结构化结果
-    print("\n========== 生成的教学大纲（嵌套结构） ==========")
-    for i, chapter in enumerate(response["chapters"], 1):
-        print(f"\n第{i}章：{chapter.name}")
-        print(f"  描述：{chapter.description}")
-        print(f"  学习目标：{', '.join(chapter.learning_objectives)}")
-        for j, section in enumerate(chapter.sections, 1):
-            print(f"    {i}.{j} 节：{section.name}")
-            print(f"        描述：{section.description}")
-            print(f"        学习目标：{', '.join(section.learning_objectives)}")
-            for k, kp in enumerate(section.knowledge_points, 1):
-                print(f"          知识点{k}：{kp.name} - {kp.description}")
+    graph = StateGraph(CourseOutline)
+    graph.add_node("coordinator", coordinator)
+    graph.add_node("chapter_agent", chapter_agent_node)
+    graph.add_node("section_agent", section_agent_node)
+    graph.add_node("knowledge_agent", knowledge_agent_node)
+    graph.add_node("quality_agent", quality_agent_node)
+    graph.add_edge(START, "coordinator")
+    graph.add_edge("coordinator", "chapter_agent")
+    graph.add_edge("chapter_agent", "section_agent")
+    graph.add_edge("section_agent", "knowledge_agent")
+    graph.add_edge("knowledge_agent", "quality_agent")
+    graph.add_edge("quality_agent", END)
+    return graph.compile()
 
 
-    
+_outline_graph = create_outline_agent()
+
+
+def run_outline_graph(payload: dict, *, force_fake: bool = False) -> dict:
+    settings = get_settings()
+    provider = "fake" if force_fake or settings.llm_provider == "fake" else settings.llm_provider
+    initial = {**payload, "provider": provider, "is_simulated": provider == "fake"}
+    result = _outline_graph.invoke(initial)
+    return CourseOutline.model_validate(result).model_dump()
+

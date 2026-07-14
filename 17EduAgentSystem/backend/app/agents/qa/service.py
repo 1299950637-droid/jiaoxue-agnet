@@ -73,7 +73,9 @@ def generate_answer(state: QAState, question: str) -> Dict[str, Any]:
             "answer": result["answer"],
             "transfer": False,
             "status": "answered",
-            "sources": []  # 可以在后续版本中添加来源信息
+            "sources": [],  # 可以在后续版本中添加来源信息
+            "provider": result.get("provider", "unknown"),
+            "is_simulated": result.get("is_simulated", False),
         }
 
 def check_human_transfer(state: QAState, question: str) -> bool:
@@ -106,10 +108,13 @@ def get_conversation_history(state: QAState) -> List[Dict[str, Any]]:
 
 # 全局对话状态存储
 _conversations: Dict[str, QAState] = {}
+_global_knowledge: List[Dict[str, Any]] = []
 
 def create_conversation() -> Dict[str, Any]:
     """创建新对话"""
     state = init_conversation()
+    if _global_knowledge:
+        add_knowledge(state, _global_knowledge)
     _conversations[state.conversation_id] = state
     
     return {
@@ -205,3 +210,35 @@ def delete_conversation(conversation_id: str) -> Dict[str, Any]:
     del _conversations[conversation_id]
     
     return {"success": True, "conversation_id": conversation_id}
+
+
+def list_global_knowledge() -> List[Dict[str, Any]]:
+    """Return the shared knowledge entries used by newly created conversations."""
+    return list(_global_knowledge)
+
+
+def add_global_knowledge(content: str, title: str = "手动录入") -> Dict[str, Any]:
+    entry = {
+        "id": str(uuid.uuid4()),
+        "content": content.strip(),
+        "metadata": {"title": title.strip() or "手动录入", "created_at": datetime.now().isoformat()},
+    }
+    _global_knowledge.append(entry)
+    # Existing conversations should also see newly added shared knowledge.
+    for state in _conversations.values():
+        add_knowledge(state, [entry])
+    return entry
+
+
+def delete_global_knowledge(entry_id: str) -> bool:
+    for index, entry in enumerate(_global_knowledge):
+        if entry["id"] == entry_id:
+            del _global_knowledge[index]
+            # Rebuild each conversation's shared knowledge view. Conversation-specific
+            # uploads are intentionally kept out of this lightweight global manager.
+            for state in _conversations.values():
+                state.knowledge_base = [
+                    item for item in state.knowledge_base if getattr(item, "id", None) != entry_id
+                ]
+            return True
+    return False

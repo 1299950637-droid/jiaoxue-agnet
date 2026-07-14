@@ -2,8 +2,10 @@
 知识点讲解智能体组件
 """
 from langchain.messages import HumanMessage, SystemMessage
-import sys
 from ...core.llm import get_chat_model, get_chat_model_name
+from ...core.logging import get_logger
+
+logger = get_logger(__name__)
 
 # 加载环境变量
 model_name = get_chat_model_name()
@@ -19,19 +21,13 @@ def init_llm():
         return
     
     try:
-        print(f"[Explainer Agents] 🚀 正在连接 LLM: {model_name}")
-        llm_instance = get_chat_model(request_timeout=60)
-        
-        # 测试连接
-        response = llm_instance.invoke("Hello")
+        llm_instance = get_chat_model()
         llm = llm_instance
-        USE_SIMULATION = False
-        print(f"[Explainer Agents] ✅ 成功连接真实 LLM: {model_name}")
-        print(f"[Explainer Agents] 响应测试: {response.content[:30]}...")
+        USE_SIMULATION = bool(getattr(llm_instance, "is_simulated", False))
+        logger.bind(model=model_name, is_simulated=USE_SIMULATION).info("explainer_llm_ready")
     except Exception as e:
         USE_SIMULATION = True
-        print(f"[Explainer Agents] ❌ LLM 连接失败: {str(e)}")
-        print(f"[Explainer Agents] ⚠️  降级到模拟模式")
+        logger.bind(error=str(e)).warning("explainer_simulation_enabled")
 
 from .prompts import EXPLAINER_SYSTEM_PROMPT, EXAMPLE_GENERATION_PROMPT, PRACTICE_GENERATION_PROMPT
 
@@ -41,6 +37,7 @@ def create_explainer_agent():
     负责用通俗易懂的语言讲解知识点，并提供实例引导
     """
     def explainer_agent(input_data):
+        global USE_SIMULATION
         init_llm()
         
         question = input_data.get("question", "")
@@ -49,7 +46,9 @@ def create_explainer_agent():
         
         # 模拟模式 - 提供预设的讲解内容
         if USE_SIMULATION:
-            return generate_simulation_response(question, knowledge_point, difficulty)
+            result = generate_simulation_response(question, knowledge_point, difficulty)
+            result.update({"provider": "fake", "is_simulated": True})
+            return result
         
         # 真实LLM模式
         user_prompt = f"""
@@ -66,18 +65,20 @@ def create_explainer_agent():
 开始讲解吧！
 """
         
-        print(f"[Explainer Agents] 📝 正在调用LLM，问题: {question[:20]}...")
+        logger.bind(question_length=len(question)).info("explainer_llm_call")
         try:
             response = llm.invoke([
                 SystemMessage(content=EXPLAINER_SYSTEM_PROMPT),
                 HumanMessage(content=user_prompt)
             ])
-            print(f"[Explainer Agents] ✅ LLM响应成功，长度: {len(response.content)}")
+            logger.bind(response_length=len(response.content)).info("explainer_llm_success")
         except Exception as llm_error:
-            print(f"[Explainer Agents] ❌ LLM调用失败: {str(llm_error)}")
+            logger.bind(error=str(llm_error)).warning("explainer_llm_failed")
             # 降级到模拟模式
             USE_SIMULATION = True
-            return generate_simulation_response(question, knowledge_point, difficulty)
+            result = generate_simulation_response(question, knowledge_point, difficulty)
+            result.update({"provider": "fallback", "is_simulated": True})
+            return result
         
         return {
             "success": True,

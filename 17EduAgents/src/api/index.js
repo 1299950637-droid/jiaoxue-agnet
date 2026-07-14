@@ -9,7 +9,7 @@ const { endpoints } = endpointConfig
 export const AppsApi = {
   // 代码应用
   get_agentapps: (data) => {
-    return post(endpoints.agentsapp.apps, data);   // 二次调用axois
+    return post(endpoints.agentsapp.apps, data).then(response => response.data ?? response)
   },
 
    // 实时答疑
@@ -49,6 +49,12 @@ export const AppsApi = {
   // 大纲生成
   generateOutline: (data) => {
     return post(endpoints.agentsapp.courseOutline, data);
+  },
+  classroom: (data) => {
+    return post(endpoints.agentsapp.classroom, data);
+  },
+  mistakeAnalysis: (data) => {
+    return post(endpoints.agentsapp.mistakeAnalysis, data);
   },
 }
 

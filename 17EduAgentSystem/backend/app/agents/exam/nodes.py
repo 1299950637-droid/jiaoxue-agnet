@@ -20,13 +20,16 @@ def init_llm():
     
     try:
         llm_instance = get_chat_model()
-        llm_instance.invoke("Hello")
         llm = llm_instance
-        USE_SIMULATION = False
-        print(f"[Exam Agents] 使用真实 LLM: {model_name}")
+        USE_SIMULATION = bool(getattr(llm_instance, "is_simulated", False))
+        from ...core.logging import get_logger
+        get_logger(__name__).bind(
+            model=model_name, is_simulated=USE_SIMULATION
+        ).info("exam_llm_ready")
     except Exception as e:
         USE_SIMULATION = True
-        print(f"[Exam Agents] LLM 连接失败，使用模拟模式: {e}")
+        from ...core.logging import get_logger
+        get_logger(__name__).bind(error=str(e)).warning("exam_simulation_enabled")
 
 from .prompts import EXAM_GENERATOR_PROMPT, EXAM_ANALYZER_PROMPT
 

@@ -136,6 +136,38 @@ const explainKnowledge = async () => {
   if (!question.value.trim()) return
   
   loading.value = true
+
+  try {
+    const createResponse = await fetch('/api/explainer/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ difficulty: difficulty.value })
+    })
+    const created = await createResponse.json()
+    if (!createResponse.ok || !created.success) {
+      throw new Error(created.error?.message || '创建讲解会话失败')
+    }
+
+    const explainResponse = await fetch('/api/explainer/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: created.data.session_id,
+        question: question.value.trim(),
+        difficulty: difficulty.value
+      })
+    })
+    const explained = await explainResponse.json()
+    if (!explainResponse.ok || !explained.success) {
+      throw new Error(explained.error?.message || '知识点讲解失败')
+    }
+    explanation.value = explained.data.explanation
+  } catch (error) {
+    explanation.value = `讲解失败：${error.message}`
+  } finally {
+    loading.value = false
+  }
+  return
   
   // 模拟后端响应
   await new Promise(resolve => setTimeout(resolve, 1500))

@@ -47,4 +47,4 @@ python -m uvicorn backend.app.main:app --reload
 
 接口文档地址：<http://127.0.0.1:8000/docs>
 
-项目根目录的 `Fastoutline.py`、`Fastplan.py` 等旧入口暂时保留，作为兼容入口；新代码统一从 `backend/app` 维护。
+旧版 `Fast*.py` 和 `backend/agents` 已统一归档到 `legacy/standalone_backend`，不再作为兼容入口。当前唯一正式后端从 `backend/app` 维护并通过 `backend.app.main:app` 启动。

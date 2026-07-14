@@ -9,3 +9,6 @@ langchain-community
 langgraph
 dashscope
 loguru
+langchain-ollama
+openpyxl
+python-docx

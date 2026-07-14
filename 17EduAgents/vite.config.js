@@ -20,10 +20,8 @@ export default defineConfig({
     proxy: {
       // 拦截所有以 /api 开头的请求
       '/api': {
-        target: 'http://127.0.0.1:9999', // 替换为你实际的后端 API 地址
-        // target: endpointConfig.baseURL,
-        changeOrigin: true, // 关键配置！将请求头的 origin 改为 target 的地址，欺骗后端
-        rewrite: (path) => path.replace(/^\/api/, '') // 路径重写：把 /api 前缀去掉再转发给后端
+        target: 'http://127.0.0.1:8000', // 统一 FastAPI 后端
+        changeOrigin: true
       }
     }
   }

@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:8001/api';
+const API_BASE_URL = '/api';
 
 // 创建axios实例
 const api = axios.create({
@@ -8,7 +8,8 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000,
+  // 真实大模型生成计划通常需要数十秒。
+  timeout: 240000,
 });
 
 // 学习计划API

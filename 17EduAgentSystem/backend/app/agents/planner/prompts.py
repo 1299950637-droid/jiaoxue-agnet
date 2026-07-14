@@ -1,5 +1,10 @@
-# prompts.py
+"""学习规划模块使用的系统提示词。
 
+系统提示词负责定义模型角色和总体规则；具体的学科、天数、薄弱点和历史表现
+会在 nodes.py 中组成 HumanMessage。拆开后提示词可以复用，也更容易测试。
+"""
+
+# 交给 planner_agent：要求模型把学习目标拆成阶段和每日任务。
 PLANNER_SYSTEM_PROMPT = r"""你是一个学习规划专家。根据课程大纲和学生要求，生成结构化的学习计划。
 
 输入信息包括：
@@ -16,6 +21,7 @@ PLANNER_SYSTEM_PROMPT = r"""你是一个学习规划专家。根据课程大纲�
 
 请按照 JSON 格式输出，确保任务之间有正确的依赖关系。"""
 
+# 交给 reflector_agent：根据已经完成的学习记录判断是否需要调整后续计划。
 REFLECTOR_SYSTEM_PROMPT = r"""你是一个学习进度分析师。根据学生最近几天的完成情况（完成率、正确率、实际耗时），判断是否存在偏差，并提出调整建议。
 
 可能的偏差类型：
@@ -29,4 +35,5 @@ REFLECTOR_SYSTEM_PROMPT = r"""你是一个学习进度分析师。根据学生�
 - skip_ahead: 跳过已掌握内容
 - add_challenge: 增加挑战任务
 """
-# 输出建议格式：{"deviation_type": "xxx", "action": "xxx", "params": {...}}
+# nodes.py 会再要求模型只输出以下结构，并使用 ReflectorOutput 做最终校验：
+# {"deviation_type": "xxx", "action": "xxx", "params": {...}}

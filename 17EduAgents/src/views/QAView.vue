@@ -295,7 +295,7 @@
 import { ref, computed, onMounted } from 'vue';
 
 // 后端API基础地址
-const API_BASE = 'http://localhost:8002/api/qa';
+const API_BASE = '/api/qa';
 
 // 响应式数据
 const isTeacherPanelShow = ref(false); // 教师面板显示状态
@@ -334,7 +334,7 @@ const apiRequest = async (url, method = 'GET', data = null) => {
     const response = await fetch(url, options);
     const result = await response.json();
     if (!result.success) {
-      throw new Error(result.data?.error || '请求失败');
+      throw new Error(result.error?.message || '请求失败');
     }
     return result.data;
   } catch (error) {
@@ -351,8 +351,7 @@ const createConversation = async () => {
     console.log('创建对话成功:', conversationId.value);
   } catch (error) {
     console.error('创建对话失败:', error);
-    // 如果创建失败，使用本地存储的临时ID
-    conversationId.value = 'temp_' + Date.now();
+    conversationId.value = '';
   }
 };
 
@@ -470,20 +469,15 @@ const transferHuman = () => {
   } else {
     // 切换人工模式
     isHumanMode.value = true;
-    addMessage('assistant', "人工教师已接入，您可以直接发送消息。", true);
+    addMessage('assistant', "当前演示环境尚未接入真实人工教师，已暂停 AI 自动回答。再次点击可切回 AI 模式。", true);
   }
 };
 
-// 打开教师面板（验证密码）
+// 本地演示环境未接入用户与权限系统，不使用前端硬编码密码伪装安全验证。
 const openTeacherPanel = () => {
-  const pwd = prompt("请输入教师密码（演示密码 teacher123）");
-  if (pwd === "teacher123") {
-    isTeacher.value = true;
-    isTeacherPanelShow.value = true;
-    alert("教师模式已启用，可上传数据库文件或管理知识库。");
-  } else {
-    alert("密码错误");
-  }
+  isTeacher.value = true;
+  isTeacherPanelShow.value = true;
+  alert("当前为本地演示模式，尚未启用账号权限。正式部署前必须接入后端身份认证。");
 };
 
 // 关闭教师面板

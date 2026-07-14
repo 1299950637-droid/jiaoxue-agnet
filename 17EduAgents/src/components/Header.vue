@@ -6,7 +6,7 @@
         <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
           <Sparkles :size="18" />
         </div>
-        <span>DifyClone</span>
+        <span>教学智能体平台</span>
       </div>
 
       <!-- 中间导航 → 完全不用 DynamicIcon！-->

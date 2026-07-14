@@ -20,13 +20,16 @@ def init_llm():
     
     try:
         llm_instance = get_chat_model()
-        llm_instance.invoke("Hello")
         llm = llm_instance
-        USE_SIMULATION = False
-        print(f"[QA Agents] 使用真实 LLM: {model_name}")
+        USE_SIMULATION = bool(getattr(llm_instance, "is_simulated", False))
+        from ...core.logging import get_logger
+        get_logger(__name__).bind(
+            model=model_name, is_simulated=USE_SIMULATION
+        ).info("qa_llm_ready")
     except Exception as e:
         USE_SIMULATION = True
-        print(f"[QA Agents] LLM 连接失败，使用模拟模式: {e}")
+        from ...core.logging import get_logger
+        get_logger(__name__).bind(error=str(e)).warning("qa_simulation_enabled")
 
 from .prompts import QA_SYSTEM_PROMPT, RETRIEVAL_PROMPT, HUMAN_TRANSFER_PROMPT
 
@@ -45,6 +48,8 @@ def create_qa_agent():
         for msg in messages:
             if isinstance(msg, HumanMessage):
                 question = msg.content
+            elif isinstance(msg, dict) and msg.get("role") == "user":
+                question = str(msg.get("content", ""))
             elif hasattr(msg, 'role') and msg.role == 'user':
                 question = msg.content
         
@@ -67,7 +72,7 @@ def create_qa_agent():
             else:
                 answer = f"您的问题是：{question}\n\n这是一个很好的问题！根据我的知识库，相关信息如下：\n\n{knowledge_context[:200] if knowledge_context else '暂无相关知识库内容'}\n\n如果您需要更详细的解释，请告诉我！"
             
-            return {"transfer": False, "answer": answer}
+            return {"transfer": False, "answer": answer, "is_simulated": True, "provider": "fake"}
         
         # 真实LLM模式
         if knowledge_context:
@@ -105,6 +110,8 @@ def create_reflection_agent():
         for msg in messages:
             if isinstance(msg, HumanMessage):
                 question = msg.content
+            elif isinstance(msg, dict) and msg.get("role") == "user":
+                question = str(msg.get("content", ""))
             elif hasattr(msg, 'role') and msg.role == 'user':
                 question = msg.content
         

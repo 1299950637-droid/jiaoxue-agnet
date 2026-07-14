@@ -64,6 +64,7 @@ def generate_exam(
     # 组装试卷数据
     title = f"{subject}测试试卷"
     
+    model_name = get_chat_model_name()
     exam_data = {
         "exam_id": exam_id,
         "status": "generated",
@@ -82,7 +83,9 @@ def generate_exam(
             "difficulty_analysis": f"共{question_count}道题目",
             "type_diversity": f"题型包含{len(set(q['type'] for q in questions))}种",
             "suggestions": ["题目设计合理，可直接使用"]
-        }
+        },
+        "provider": "fallback" if model_name == "fake" else model_name,
+        "is_simulated": model_name == "fake",
     }
     
     return exam_data

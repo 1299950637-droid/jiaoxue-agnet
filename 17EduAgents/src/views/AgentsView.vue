@@ -29,6 +29,11 @@
       </div>
 
       <!-- 卡片网格布局 -->
+      <p v-if="loading" class="py-16 text-center text-gray-400">正在加载应用...</p>
+      <div v-else-if="loadError" class="my-10 rounded-xl border border-red-100 bg-red-50 p-5 text-center text-red-600">
+        {{ loadError }}
+        <button class="ml-3 underline" @click="fetchAgentsData">重新加载</button>
+      </div>
       <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <AppCard
           v-for="app in filteredApps"
@@ -49,9 +54,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted} from 'vue';  // onMounted: Vue加载完毕后的执行动作。
-// import axios from 'axios';  // 引入模块 // 不直接调用
-import { Search, FileText, BrainCircuit, ScanFace, Microscope, MessageCircle, PenTool, FileCheck, Headset, Database } from '@lucide/vue';
+import { ref, computed, onMounted } from 'vue';
 import AppCard from '../components/Card.vue';
 import {AppsApi} from '@/api/index.js';
 
@@ -59,16 +62,25 @@ import {AppsApi} from '@/api/index.js';
 const currentCategory = ref('所有');
 const categories = ['所有', '教学前', '教学中', '教学后', '其他'];
 
-// 模拟数据源
 const apps = ref([]);
+const loading = ref(false);
+const loadError = ref('');
 
 const fetchAgentsData = async () =>{     // async function() {    // 老的语法
-  // 调用业务（没有异常处理）
-  const result = await AppsApi.get_agentapps({}); // 目前没有提交数据。await就是去Promise对象的数据。
-  apps.value = result;
-  // console.log(result);
-  };
-fetchAgentsData();
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const response = await AppsApi.get_agentapps({});
+    apps.value = response.data || response || [];
+  } catch (error) {
+    apps.value = [];
+    loadError.value = error?.response?.data?.error?.message || '应用列表加载失败，请确认后端已在 8000 端口启动。';
+  } finally {
+    loading.value = false;
+  }
+};
+
+onMounted(fetchAgentsData);
 
 
 const filteredApps = computed(() => {

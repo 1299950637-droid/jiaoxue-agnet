@@ -11,7 +11,9 @@
       <h1 class="text-2xl font-bold text-gray-800">✏️ 作业批改与评分</h1>
       <div class="bg-white rounded-2xl shadow border p-5 h-[600px] flex flex-col">
         <textarea v-model="content" class="border rounded-xl px-4 py-3 h-32 mb-3" placeholder="粘贴作业内容"></textarea>
-        <button @click="start" class="bg-indigo-600 text-white py-3 rounded-xl mb-4">开始批改</button>
+        <button @click="start" :disabled="loading" class="bg-indigo-600 disabled:bg-indigo-300 text-white py-3 rounded-xl mb-4">
+          {{ loading ? '正在分析...' : '开始批改' }}
+        </button>
         <div class="flex-1 bg-gray-50 rounded-xl p-4 overflow-y-auto whitespace-pre-line">{{ result }}</div>
       </div>
     </div>
@@ -23,8 +25,20 @@ import { ref } from 'vue'
 import { AppsApi } from '../api/index'
 const content = ref('')
 const result = ref('评语与得分将显示在这里')
+const loading = ref(false)
 const start = async () => {
-  const res = await AppsApi.grading({ content: content.value })
-  result.value = res.data?.result || '批改失败'
+  if (!content.value.trim()) {
+    result.value = '请先粘贴需要批改的作业内容'
+    return
+  }
+  loading.value = true
+  try {
+    const response = await AppsApi.grading({ content: content.value.trim() })
+    result.value = response.data?.data?.result || response.data?.result || '未生成有效批改结果'
+  } catch (error) {
+    result.value = `批改失败：${error.response?.data?.error?.message || error.message}`
+  } finally {
+    loading.value = false
+  }
 }
 </script>

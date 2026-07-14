@@ -50,7 +50,9 @@ def generate_explanation(state: ExplainState, question: str, difficulty: str = "
             "explanation": explanation,
             "difficulty": difficulty,
             "status": "explained",
-            "message_count": len(state.messages)
+            "message_count": len(state.messages),
+            "provider": result.get("provider", "unknown"),
+            "is_simulated": result.get("is_simulated", False),
         }
     else:
         error_msg = "抱歉，我暂时无法讲解这个知识点。请尝试其他问题。"

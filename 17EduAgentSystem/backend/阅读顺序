@@ -1,0 +1,33 @@
+1 app/ 系统提供什么服务？
+目录/文件               职责                  类比
+api/*.py            接收请求，验证参数           接待员
+services/*.py           简单业务逻辑，直接调用LLM 普通员工
+agents/*/ 复杂业务逻辑，多步推理 专家团队
+llm/gateway.py 管理 LLM 模型 工具管理员
+core/config.py 管理配置 配置文件
+core/middleware.py 请求上下文管理 安检站
+schemas/common.py 统一响应格式 格式化模板
+
+2 agents/ 智能体如何工作？
+3 business/ 业务规则是什么？
+4 database/ 数据如何存储？
+
+一.app
+1. main.py                    ← 入口
+       ↓
+2. core/config.py             ← 配置
+   core/middleware.py         ← 中间件
+   core/llm.py                ← LLM 封装
+       ↓
+3. api/*.py                   ← API 接口
+       ↓
+4. schemas/common.py          ← 数据结构
+       ↓
+5. services/*.py              ← 业务服务
+       ↓
+6. agents/outline/            ← 智能体封装（选一个深入）
+   agents/qa/
+   agents/planner/
+       ↓
+7. llm/gateway.py             ← LLM 调用细节
+

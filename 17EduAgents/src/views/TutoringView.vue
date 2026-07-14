@@ -104,12 +104,12 @@ const sendQuestion = async () => {
     const res = await AppsApi.tutoring({ question: q })
     messages.value.push({
       role: 'assistant',
-      content: res.data?.answer || '老师正在努力解答，请稍后再试。'
+      content: res.data?.data?.answer || res.data?.answer || '老师正在努力解答，请稍后再试。'
     })
   } catch (e) {
     messages.value.push({
       role: 'assistant',
-      content: '服务暂时不可用，请稍后重试。'
+      content: `辅导失败：${e.response?.data?.error?.message || e.message}`
     })
   } finally {
     loading.value = false

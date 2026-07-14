@@ -12,8 +12,15 @@
 
 <script setup>
 import { computed } from 'vue';
-import * as Icons from '@lucide/vue';
-import { AlertCircle } from '@lucide/vue';
+import {
+  AlertCircle, BookOpen, BrainCircuit, FileCheck, FileText,
+  Headset, MessageCircle, Microscope, PenTool, ScanFace, Users,
+} from '@lucide/vue';
+
+const icons = {
+  AlertCircle, BookOpen, BrainCircuit, FileCheck, FileText,
+  Headset, MessageCircle, Microscope, PenTool, ScanFace, Users,
+};
 
 // 完全不校验类型，接收任何东西
 const props = defineProps(['name']);
@@ -33,7 +40,7 @@ const iconComponent = computed(() => {
       .map(part => part.charAt(0).toUpperCase() + part.slice(1))
       .join('');
 
-    return Icons[iconName] || null;
+    return icons[iconName] || null;
   } catch (e) {
     return null;
   }
